@@ -172,132 +172,180 @@ def heat_reference():
     return exact
 
 
-def solution_figures(x, fd, fe, reference, heat_x, layers, tau, heat_exact):
-    """Построить график ОДУ и два сравнения для задачи теплопроводности."""
+def ode_comparison_figure(x, fd, fe, reference):
+    """Показать решение в узлах и погрешность относительно степенного ряда."""
     import matplotlib.pyplot as plt
-    from matplotlib.ticker import AutoMinorLocator
+    from matplotlib.ticker import FixedLocator
 
-    with plt.rc_context({
-        'font.family': 'DejaVu Sans',
-        'font.size': 11,
-        'axes.spines.top': False,
-        'axes.spines.right': False,
-        'axes.edgecolor': '#7d8790',
-        'axes.labelcolor': '#242b32',
-        'axes.titleweight': 'bold',
-        'grid.color': '#c5cdd4',
-        'grid.alpha': 0.6,
-        'legend.frameon': False,
-    }):
-        ode_figure, ode_ax = plt.subplots(figsize=(8.5, 5), layout='constrained')
-        ode_ax.plot(x, reference, color='#273747', linewidth=2.1, label='Степенной ряд')
-        ode_ax.plot(
-            x, fd, color='#be4c23', linestyle='--', marker='o', markersize=4.5,
-            label='Метод конечных разностей',
-        )
-        ode_ax.plot(
-            x, fe, color='#16748a', linestyle='none', marker='s', markersize=5,
-            markerfacecolor='white', markeredgewidth=1.3, label='Метод конечных элементов',
-        )
-        ode_ax.set(title='Краевая задача для ОДУ', xlabel='x', ylabel='y(x)')
-        ode_ax.legend(loc='upper left')
-
-        ode_ax.xaxis.set_minor_locator(AutoMinorLocator())
-        ode_ax.grid(axis='both', which='major')
-        ode_ax.set_axisbelow(True)
-
-        profiles = heat_profile_figure(heat_x, layers, tau, heat_exact)
-        surface = heat_surface(heat_x, layers, tau, heat_exact)
-    return ode_figure, profiles, surface
-
-
-def heat_profile_figure(heat_x, layers, tau, reference):
-    """Сравнить численные и аналитические профили в выбранные моменты времени."""
-    import matplotlib.pyplot as plt
-    from matplotlib.lines import Line2D
-
-    figure, ax = plt.subplots(figsize=(8.7, 5.5), layout='constrained')
-    colors = ('#46586b', '#117ba2', '#7451a2', '#167756', '#b13f2e')
-    time_handles = []
-    plotted = set()
-    for seconds, color in zip((0, 1, 2, 5, 10), colors):
-        j = min(round(seconds / tau), len(layers) - 1)
-        if j in plotted:
-            continue
-        plotted.add(j)
-        t = j * tau
-        analytical = [reference(x, t) for x in heat_x]
-        ax.plot(heat_x, layers[j], color=color, linewidth=2.3, alpha=0.72, zorder=3)
-        ax.plot(heat_x, analytical, color=color, linestyle='--', linewidth=1.5, zorder=4)
-        label = f'{t:g}'.replace('.', ',') + ' с'
-        time_handles.append(Line2D([], [], color=color, linewidth=2.5, label=label))
-
-    ax.set(title='Профили решения уравнения теплопроводности', xlabel='x, м', ylabel='u(x, t)')
-    ax.title.set_weight('bold')
-    ax.spines[['top', 'right']].set_visible(False)
-    ax.grid(color='#d6dce2')
-    ax.set_axisbelow(True)
-
-    style_legend = ax.legend(
-        handles=[
-            Line2D([], [], color='#293541', linewidth=2.3, alpha=0.72, label='Численное решение'),
-            Line2D([], [], color='#293541', linestyle='--', linewidth=1.5, label='Аналитическое решение'),
-        ],
-        loc='lower left', frameon=False,
+    fd_color, fe_color, reference_color = '#ad4b2d', '#258294', '#15293d'
+    figure, (values_ax, error_ax) = plt.subplots(
+        ncols=2, figsize=(9.0, 3.8), layout='constrained',
+        gridspec_kw={'width_ratios': (1.38, 1)},
     )
-    ax.add_artist(style_legend)
-    ax.legend(
-        handles=time_handles, loc='upper center', bbox_to_anchor=(0.5, -0.15),
-        ncol=len(time_handles), frameon=False,
+
+    (fd_line,) = values_ax.plot(
+        x, fd, color=fd_color, linewidth=1.8, marker='o', markersize=4.2,
+        label='Конечные разности',
+    )
+    (fe_line,) = values_ax.plot(
+        x, fe, color=fe_color, linewidth=3.0, alpha=0.76, label='Конечные элементы',
+    )
+    # Пунктир оставляет видимой линию конечных элементов в местах совпадения.
+    (reference_line,) = values_ax.plot(
+        x, reference, color=reference_color, linestyle=(0, (3, 3)), linewidth=1.55,
+        label='Степенной ряд',
+    )
+    values_ax.set(title='Решение в узлах сетки', xlabel='x', ylabel='y(x)')
+
+    fd_error = [abs(computed - exact) for computed, exact in zip(fd, reference)]
+    fe_error = [abs(computed - exact) for computed, exact in zip(fe, reference)]
+    error_ax.plot(x, fd_error, color=fd_color, linewidth=1.8, marker='o', markersize=4.2)
+    error_ax.plot(x, fe_error, color=fe_color, linewidth=1.8, marker='s', markersize=4.2)
+    error_ax.set(
+        title='Ошибка относительно ряда', xlabel='x',
+        ylabel='Абсолютная погрешность', yscale='log',
+    )
+
+    tick_gap = (x[-1] - x[0]) / 3
+    for ax in (values_ax, error_ax):
+        ax.title.set_fontsize(14)
+        ax.title.set_weight('semibold')
+        ax.xaxis.label.set_size(12)
+        ax.yaxis.label.set_size(12)
+        ax.tick_params(labelsize=11, colors='#354755')
+        ax.set_xlim(x[0] - 0.008, x[-1] + 0.008)
+        ax.xaxis.set_major_locator(FixedLocator([x[0] + i*tick_gap for i in range(4)]))
+        ax.spines[['top', 'right']].set_visible(False)
+        ax.grid(axis='both', which='major', color='#d7dfe4', linewidth=0.74)
+        ax.set_axisbelow(True)
+
+    figure.legend(
+        handles=(fd_line, fe_line, reference_line),
+        loc='outside upper center', ncols=3, fontsize=11.5,
+        frameon=False, handlelength=2.8,
     )
     return figure
 
 
+def heat_profile_figure(heat_x, layers, tau, reference):
+    """Сравнить численные и аналитические профили по одному моменту времени на панели."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
+
+    numerical_color = '#71aeca'
+    analytical_color = '#1c3e55'
+    dash = (0, (4, 2.6))
+    figure, axes = plt.subplots(2, 3, figsize=(7.1, 4.35), layout='constrained')
+
+    def axis_label(value, _):
+        return f'{value:g}'.replace('-', '−').replace('.', ',')
+
+    for ax, seconds in zip(axes.flat, (0, 1, 2, 5, 10)):
+        j = min(round(seconds / tau), len(layers) - 1)
+        t = j * tau
+        analytical = [reference(x, t) for x in heat_x]
+        numerical = layers[j]
+        max_error = max(abs(a - b) for a, b in zip(numerical, analytical))
+        error_label = f'{max_error:.5f}'.replace('.', ',')
+
+        ax.plot(heat_x, numerical, color=numerical_color, linewidth=3.0, zorder=3)
+        ax.plot(heat_x, analytical, color=analytical_color, linestyle=dash, linewidth=1.35, zorder=4)
+        panel_title = f't = {t:g} с'.replace('.', ',')
+        note = 'Профили совпадают' if max_error == 0 else f'Макс. ошибка {error_label}'
+        ax.set_title(f'{panel_title}\n{note}', fontsize=10, pad=5, linespacing=1.21)
+        ax.set_xlim(heat_x[0], heat_x[-1])
+        ax.margins(y=0.16)
+        ax.xaxis.set_major_locator(FixedLocator([heat_x[0], (heat_x[0] + heat_x[-1]) / 2, heat_x[-1]]))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=3))
+        ax.xaxis.set_major_formatter(FuncFormatter(axis_label))
+        ax.yaxis.set_major_formatter(FuncFormatter(axis_label))
+        ax.tick_params(labelsize=9, pad=2)
+        ax.spines[['top', 'right']].set_visible(False)
+        ax.grid(color='#d6dce2', linewidth=0.65)
+        ax.set_axisbelow(True)
+
+    legend_ax = axes[1, 2]
+    legend_ax.set_axis_off()
+    legend_ax.legend(
+        handles=[
+            Line2D([], [], color=numerical_color, linewidth=3.0, label='Численное решение'),
+            Line2D([], [], color=analytical_color, linestyle=dash, linewidth=1.35, label='Аналитическое решение'),
+        ],
+        loc='center', handlelength=2.6, fontsize=9.0, frameon=False,
+    )
+    figure.supxlabel('x, м', fontsize=10)
+    figure.supylabel('u(x, t)', fontsize=10)
+    return figure
+
+
 def heat_surface(heat_x, layers, tau, reference):
-    """Построить численную поверхность и штриховую сетку аналитического решения."""
+    """Показать численное и аналитическое решения рядом в одинаковом масштабе."""
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.lines import Line2D
+    from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
 
-    # Прореживаем временные слои для визуализации и сохраняем оба конца интервала.
     rows = np.linspace(0, len(layers) - 1, num=min(71, len(layers)), dtype=int)
     times = rows * tau
     x_mesh, t_mesh = np.meshgrid(heat_x, times)
     numerical = np.asarray([layers[j] for j in rows])
     analytical = np.asarray([[reference(x, t) for x in heat_x] for t in times])
+    strides = {'rstride': max(1, (len(rows) - 1) // 10), 'cstride': max(1, (len(heat_x) - 1) // 8)}
+    z_min = min(numerical.min(), analytical.min())
+    z_max = max(numerical.max(), analytical.max())
+    x_padding = (heat_x[-1] - heat_x[0]) * 0.05
+    t_padding = (times[-1] - times[0]) * 0.05
+    z_padding = (z_max - z_min) * 0.045
 
-    figure = plt.figure(figsize=(8.7, 6), layout='constrained')
-    ax = figure.add_subplot(projection='3d', computed_zorder=False)
-    surface = ax.plot_surface(
-        x_mesh, t_mesh, numerical, cmap='viridis', alpha=0.77,
+    figure, axes = plt.subplots(
+        1, 2, figsize=(7.1, 3.65), layout='constrained',
+        subplot_kw={'projection': '3d', 'computed_zorder': False},
+    )
+    figure.get_layout_engine().set(w_pad=0.1, wspace=0.06)
+    figure.supylabel('u(x, t)', fontsize=10)
+    numerical_ax, analytical_ax = axes
+    numerical_ax.plot_surface(
+        x_mesh, t_mesh, numerical, color='#8dbed8', alpha=0.45, shade=False,
         rcount=len(rows), ccount=len(heat_x), linewidth=0, zorder=2,
     )
-    # Сплошные сечения помогают проследить численный профиль вдоль x.
-    for row in np.linspace(0, len(rows) - 1, num=min(11, len(rows)), dtype=int):
-        ax.plot(heat_x, t_mesh[row], numerical[row],
-                color='#f4faf9', linewidth=0.85, alpha=0.85, zorder=3)
-    ax.plot_wireframe(
-        x_mesh, t_mesh, analytical,
-        rstride=max(1, (len(rows) - 1) // 10),
-        cstride=max(1, (len(heat_x) - 1) // 8),
-        color='#253241', linewidth=0.95, linestyles='--', alpha=0.92, zorder=4,
+    numerical_ax.plot_wireframe(
+        x_mesh, t_mesh, numerical, **strides, color='#3a7f9e', linewidth=0.8, zorder=3,
     )
-    ax.set(
-        title='Решение уравнения теплопроводности в пространстве и времени',
-        xlabel='x, м', ylabel='t, с', zlabel='u(x, t)',
+    analytical_ax.plot_wireframe(
+        x_mesh, t_mesh, analytical, **strides, color='#1c3e55', linewidth=0.85,
+        linestyles=(0, (3.3, 2.0)), zorder=3,
     )
-    ax.title.set_weight('bold')
-    ax.view_init(elev=27, azim=45)
-    ax.set_box_aspect((1.05, 1.24, 0.78))
-    ax.legend(
-        handles=[
-            Line2D([], [], color=plt.colormaps['viridis'](0.54), linewidth=2, label='Численное решение'),
-            Line2D([], [], color='#253241', linewidth=1.25, linestyle='--', label='Аналитическое решение'),
-        ],
-        loc='upper center', bbox_to_anchor=(0.5, 0.94), ncol=2, frameon=False,
-    )
-    figure.colorbar(surface, ax=ax, label='u(x, t)', shrink=0.65, pad=0.06, aspect=21)
+
+    def axis_label(value, _):
+        return f'{value:g}'.replace('-', '−').replace('.', ',')
+
+    for ax, label in zip(axes, ('Численное решение', 'Аналитическое решение')):
+        ax.set_title(label, fontsize=11, fontweight='bold', pad=7)
+        ax.set_xlabel('x, м', fontsize=9, labelpad=0)
+        ax.set_ylabel('t, с', fontsize=9, labelpad=0)
+        ax.set_xlim(heat_x[0] - x_padding, heat_x[-1] + x_padding)
+        ax.set_ylim(times[0] - t_padding, times[-1] + t_padding)
+        ax.set_zlim(z_min - z_padding, z_max + z_padding)
+        ax.xaxis.set_major_locator(FixedLocator([heat_x[0], (heat_x[0] + heat_x[-1]) / 2, heat_x[-1]]))
+        ax.yaxis.set_major_locator(FixedLocator([times[0], (times[0] + times[-1]) / 2, times[-1]]))
+        ax.zaxis.set_major_locator(MaxNLocator(nbins=4))
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            axis.set_major_formatter(FuncFormatter(axis_label))
+            axis.set_pane_color((0.955, 0.965, 0.975, 1))
+        ax.tick_params(labelsize=9, pad=0)
+        ax.view_init(elev=27, azim=45)
+        ax.set_box_aspect((1.05, 1.24, 0.78))
+
     return figure
+
+
+def solution_figures(x, fd, fe, reference, heat_x, layers, tau, heat_exact):
+    """Построить три графика по уже рассчитанным значениям."""
+    return (
+        ode_comparison_figure(x, fd, fe, reference),
+        heat_profile_figure(heat_x, layers, tau, heat_exact),
+        heat_surface(heat_x, layers, tau, heat_exact),
+    )
 
 
 def number(value, digits=8):
