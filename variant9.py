@@ -1,4 +1,5 @@
-"""Вариант 9. Запуск: python variant9.py. Внешние библиотеки не нужны."""
+"""Расчётная работа, вариант 9. Запуск: python variant9.py."""
+import argparse
 import math
 
 
@@ -171,22 +172,205 @@ def heat_reference():
     return exact
 
 
-if __name__ == '__main__':
-    # Сравниваем МКР, МКЭ и степенной ряд во всех узлах сетки ОДУ.
-    x, fd, _, rfd = ode()
-    _, fe, _, rfe = ode(fem=True)
-    exact = ode_reference()
-    print('ODE: x, finite differences, finite elements, reference')
-    for xi, fdi, fei in zip(x, fd, fe):
-        print(f'{xi:.2f} {fdi:.8f} {fei:.8f} {exact(xi):.8f}')
-    print(f'ODE residuals: {rfd:.3e}, {rfe:.3e}')
-    u, rho = heat()
-    exact_heat = heat_reference()
-    print('Heat: t, x, numerical value, reference')
-    # Для задачи теплопроводности печатаем выбранные временные слои и узлы по x.
-    for j in (0, 1, 200, 400, 1000, 2000):
-        for i in (0, 10, 20, 30, 40):
-            print(f'{j*.005:.3f} {i*.0125:.3f} {u[j][i]:.8f} '
-                  f'{exact_heat(i*.0125, j*.005):.8f}')
-    print(f'Heat residual: {rho:.3e}')
+def solution_figures(x, fd, fe, reference, heat_x, layers, tau):
+    """Построить график для ОДУ и профили решения уравнения теплопроводности."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import AutoMinorLocator
 
+    with plt.rc_context({
+        'font.family': 'DejaVu Sans',
+        'font.size': 11,
+        'axes.spines.top': False,
+        'axes.spines.right': False,
+        'axes.edgecolor': '#7d8790',
+        'axes.labelcolor': '#242b32',
+        'axes.titleweight': 'bold',
+        'grid.color': '#c5cdd4',
+        'grid.alpha': 0.6,
+        'legend.frameon': False,
+    }):
+        ode_figure, ode_ax = plt.subplots(figsize=(8.5, 5), layout='constrained')
+        ode_ax.plot(x, reference, color='#273747', linewidth=2.1, label='Степенной ряд')
+        ode_ax.plot(
+            x, fd, color='#be4c23', linestyle='--', marker='o', markersize=4.5,
+            label='Метод конечных разностей',
+        )
+        ode_ax.plot(
+            x, fe, color='#16748a', linestyle='none', marker='s', markersize=5,
+            markerfacecolor='white', markeredgewidth=1.3, label='Метод конечных элементов',
+        )
+        ode_ax.set(title='Краевая задача для ОДУ', xlabel='x', ylabel='y(x)')
+        ode_ax.legend(loc='upper left')
+
+        heat_figure, heat_ax = plt.subplots(figsize=(8.5, 5), layout='constrained')
+        profiles = (
+            (0, '#4d5b6b', 'o', ':'),
+            (1, '#157a9c', 's', '-'),
+            (2, '#6d4d9b', '^', '-'),
+            (5, '#22815d', 'D', '-'),
+            (10, '#b64432', 'v', '-'),
+        )
+        plotted = set()
+        for seconds, color, marker, linestyle in profiles:
+            j = min(round(seconds / tau), len(layers) - 1)
+            if j in plotted:
+                continue
+            plotted.add(j)
+            time_label = f'{j * tau:g}'.replace('.', ',')
+            heat_ax.plot(
+                heat_x, layers[j], color=color, linestyle=linestyle, linewidth=1.8,
+                marker=marker, markersize=4.4, markerfacecolor='white',
+                markevery=max(1, (len(heat_x) - 1) // 8), label=f'{time_label} с',
+            )
+        heat_ax.set(
+            title='Профили решения уравнения теплопроводности',
+            xlabel='x, м', ylabel='u(x, t)',
+        )
+        heat_ax.legend(title='Время', loc='lower left', ncol=2)
+
+        for ax in (ode_ax, heat_ax):
+            ax.xaxis.set_minor_locator(AutoMinorLocator())
+            ax.grid(axis='both', which='major')
+            ax.set_axisbelow(True)
+
+    return ode_figure, heat_figure
+
+
+def number(value, digits=8):
+    """Записать число с десятичной запятой."""
+    return f'{value:.{digits}f}'.replace('.', ',')
+
+
+def section(title):
+    print(f'\n{title}\n{"=" * len(title)}')
+
+
+def table(title, headers, rows):
+    """Напечатать таблицу с шириной столбцов по содержимому."""
+    rows = [tuple(str(value) for value in row) for row in rows]
+    widths = [max(len(value) for value in column) for column in zip(headers, *rows)]
+    rule = '+' + '+'.join('-' * (width + 2) for width in widths) + '+'
+
+    def line(values):
+        return '| ' + ' | '.join(f'{v:>{w}}' for v, w in zip(values, widths)) + ' |'
+
+    print('\n' + title)
+    print(rule)
+    print(line(headers))
+    print(rule)
+    for row in rows:
+        print(line(row))
+    print(rule)
+
+
+def report_ode():
+    section('Задание 1. Краевая задача для ОДУ')
+    print("Уравнение  y'' + 3y' - y/x = x + 1,   1,2 <= x <= 1,5")
+    print("Условия    y'(1,2) = 1,   3y'(1,5) + 2y(1,5) = 0,5")
+    print('Сетка      10 шагов, 11 узлов, h = 0,03')
+
+    x, fd, fd_system, rfd = ode()
+    _, fe, fe_system, rfe = ode(fem=True)
+    reference = ode_reference()
+    series = [reference(xi) for xi in x]
+    fd_errors = [abs(yi - ref) for yi, ref in zip(fd, series)]
+    fe_errors = [abs(yi - ref) for yi, ref in zip(fe, series)]
+
+    print('\nМКР использует центральные разности внутри и односторонние на краях.')
+    print('МКЭ использует линейные элементы и двухточечную квадратуру Гаусса.')
+    print('Обе системы решаются прогонкой. Эталон — степенной ряд до степени 46.')
+    headers = ('i', 'x', 'a', 'b', 'c', 'd')
+    for title, system, indices in (
+        ('Таблица 1. Коэффициенты системы МКР', fd_system, range(len(x))),
+        ('Таблица 2. Крайние и средняя строки системы МКЭ', fe_system, (0, 5, 10)),
+    ):
+        table(title, headers, [
+            (i, number(x[i], 2), *(number(diag[i], 6) for diag in system))
+            for i in indices
+        ])
+
+    table('Таблица 3. Решения и абсолютные ошибки в узлах',
+          ('x', 'МКР', 'МКЭ', 'Ряд', 'Ошибка МКР', 'Ошибка МКЭ'), [
+              (number(xi, 2), *(number(value) for value in values))
+              for xi, *values in zip(x, fd, fe, series, fd_errors, fe_errors)
+          ])
+    for name, errors, res in (('МКР', fd_errors, rfd), ('МКЭ', fe_errors, rfe)):
+        index = max(range(len(x)), key=errors.__getitem__)
+        print(f'{name}   Макс. ошибка {number(errors[index])} при x = {number(x[index], 2)}'
+              f'   Невязка {res:.2e}')
+    return x, fd, fe, series
+
+
+def report_heat():
+    section('Задание 2. Уравнение теплопроводности')
+    print('Уравнение  u_t = 0,1 u_xx,   0 <= x <= 0,5,   0 <= t <= 10')
+    print('Условия    u(x,0) = 2x,   u(0,t) = t/10,   -u_x(0,5,t) + 0,1u(0,5,t) = 0,1t^2')
+    n, m = 40, 2000
+    h, tau = 0.5/n, 10/m
+    r = 0.1*tau/h**2
+    print(f'Сетка      N = {n}, M = {m}, h = {number(h, 4)} м, '
+          f'шаг времени = {number(tau, 3)} с, r = {number(r, 1)}')
+    print('На каждом слое прогонка решает неявную схему. Эталон — ряд Фурье из 40 мод.')
+
+    layers, rho = heat(n, m)
+    x = [i*h for i in range(n+1)]
+    reference = heat_reference()
+    sample_i = (0, 10, 20, 30, 40)
+    sample_j = (0, 1, 200, 400, 1000, 2000)
+    headers = ('t, с', *(f'x = {number(x[i], 3)}' for i in sample_i))
+    table('Таблица 4. Численное решение в выбранных точках', headers, [
+        (number(j*tau, 3), *(number(layers[j][i], 6) for i in sample_i))
+        for j in sample_j
+    ])
+    table('Таблица 5. Абсолютная ошибка относительно ряда Фурье', headers, [
+        (number(j*tau, 3), *(number(abs(layers[j][i] - reference(x[i], j*tau)), 6)
+                             for i in sample_i))
+        for j in sample_j
+    ])
+
+    # Сравниваем основную и сгущённую сетки на одном и том же последнем слое t = 10.
+    fine, _ = heat(2*n, 2*m)
+    convergence = []
+    for intervals, steps, last_layer in ((n, m, layers[-1]), (2*n, 2*m, fine[-1])):
+        dx = 0.5 / intervals
+        error = max(abs(value - reference(i*dx, 10)) for i, value in enumerate(last_layer))
+        convergence.append((intervals, steps, dx, 10/steps, error))
+    table('Таблица 6. Сгущение сетки (t = 10 с)',
+          ('N', 'M', 'h, м', 'Шаг времени, с', 'Макс. ошибка'), [
+              (nx, nt, number(dx, 5), number(dt, 4), number(error))
+              for nx, nt, dx, dt, error in convergence
+          ])
+    reduction = convergence[0][-1] / convergence[1][-1]
+    print(f'При сгущении сетки ошибка снизилась в {number(reduction, 2)} раза.')
+    print(f'В точке x = 0,5 м при t = 10 с  |  схема {number(layers[-1][-1])}'
+          f'  |  ряд {number(reference(0.5, 10))}')
+    print(f'Максимальная невязка по временным слоям {rho:.2e}')
+    return x, layers, tau
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Расчётная работа по вычислительной механике, вариант 9.')
+    parser.add_argument('--no-plots', action='store_true', help='вывести таблицы без открытия графиков')
+    args = parser.parse_args()
+    print('РАСЧЁТНАЯ РАБОТА / ВАРИАНТ 9')
+    ode_data = report_ode()
+    heat_data = report_heat()
+    if args.no_plots:
+        return
+
+    try:
+        import matplotlib.pyplot as plt
+    except ModuleNotFoundError as error:
+        if error.name != 'matplotlib':
+            raise
+        parser.exit(1, '\nДля построения графиков установите Matplotlib командой python -m pip install matplotlib\n')
+
+    ode_figure, heat_figure = solution_figures(*ode_data, *heat_data)
+    ode_figure.canvas.manager.set_window_title('Вариант 9. Задание 1')
+    heat_figure.canvas.manager.set_window_title('Вариант 9. Задание 2')
+    print('\nГрафики открываются в двух окнах. Закройте их, чтобы завершить программу.', flush=True)
+    plt.show()
+
+
+if __name__ == '__main__':
+    main()
