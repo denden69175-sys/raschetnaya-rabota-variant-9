@@ -67,6 +67,10 @@ def ode(n=10, fem=False):
     return x, y, (a, b, c, d), residual(a, b, c, d, y)
 
 
+def polynomial_value(coefficients, x):
+    return sum(value*x**k for k, value in enumerate(coefficients))
+
+
 def ode_reference():
     # Для сравнения разлагаем решение в степенной ряд по s = x − 1,2.
     def coefficients(y0, v0, force):
@@ -78,13 +82,10 @@ def ode_reference():
                      /(1.2*(n+2)*(n+1)))
         return c
 
-    def evaluate(c, s):
-        return sum(v*s**k for k, v in enumerate(c))
-
     def right(c):
         # Значение левой части правого краевого условия при s = 0,3.
         derivative = [k*c[k] for k in range(1, len(c))]
-        return 3*evaluate(derivative, 0.3)+2*evaluate(c, 0.3)
+        return 3*polynomial_value(derivative, 0.3) + 2*polynomial_value(c, 0.3)
 
     # base даёт y′(1,2) = 1 и содержит правую часть x(x + 1) = 2,64 + 3,4s + s².
     # Добавляем однородное решение hom с y(1,2) = 1 и y′(1,2) = 0.
@@ -92,7 +93,7 @@ def ode_reference():
     base = coefficients(0, 1, [2.64, 3.4, 1])
     hom = coefficients(1, 0, [])
     initial = (0.5-right(base))/right(hom)
-    return lambda x: evaluate(base, x-1.2)+initial*evaluate(hom, x-1.2)
+    return lambda x: polynomial_value(base, x-1.2) + initial*polynomial_value(hom, x-1.2)
 
 
 def heat(n=40, m=2000):
@@ -131,9 +132,6 @@ def heat_reference():
         p[1] = (right-robin)/(-0.95)
         return p
 
-    def evaluate(p, x):
-        return sum(v*x**k for k, v in enumerate(p))
-
     # Приравниваем степени t и последовательно решаем 0,1P₂″ = 0, 0,1P₁″ = 2P₂, 0,1P₀″ = P₁.
     p2 = polynomial([], 0, 0.1)
     p1 = polynomial([2*v for v in p2], 0.1, 0)
@@ -144,7 +142,7 @@ def heat_reference():
     xs = [i*dx for i in range(steps+1)]
     # Заранее умножаем остаток начального профиля 2x − P₀(x) на веса формулы Симпсона.
     weights = [(1 if i in (0, steps) else (4 if i % 2 else 2))
-               *(2*x-evaluate(p0, x))*dx/3 for i, x in enumerate(xs)]
+               *(2*x-polynomial_value(p0, x))*dx/3 for i, x in enumerate(xs)]
     for k in range(40):
         # Ищем положительные корни μ cos(μL) − 0,1 sin(μL) = 0 делением пополам.
         # Знак функции вблизи левого конца интервала чередуется с номером k.
@@ -166,10 +164,14 @@ def heat_reference():
         # На начальном слое возвращаем заданный профиль. При t > 0 каждая мода экспоненциально затухает.
         if t == 0:
             return 2*x
-        return (evaluate(p0, x) + t*evaluate(p1, x) + t*t*evaluate(p2, x)
+        return (polynomial_value(p0, x) + t*polynomial_value(p1, x) + t*t*polynomial_value(p2, x)
                 + sum(v*math.sin(mu*x)*math.exp(-0.1*mu*mu*t) for mu, v in modes))
 
     return exact
+
+
+def format_plot_tick(value, _):
+    return f'{value:g}'.replace('.', ',').replace('-', '−')
 
 
 def ode_comparison_figure(x, fd, fe, reference):
@@ -191,11 +193,9 @@ def ode_comparison_figure(x, fd, fe, reference):
         x, reference, color='#15334d', linewidth=1.55,
         linestyle=(0, (3.4, 3.4)), label='Степенной ряд', zorder=4,
     )
-    ax.set(title='Решение краевой задачи в узлах', xlabel='x', ylabel='y(x)')
-    ax.title.set_fontsize(14)
-    ax.title.set_weight('semibold')
-    ax.xaxis.label.set_size(12)
-    ax.yaxis.label.set_size(12)
+    ax.set_title('Решение краевой задачи в узлах', fontsize=14, fontweight='semibold')
+    ax.set_xlabel('x', fontsize=12)
+    ax.set_ylabel('y(x)', fontsize=12)
     ax.tick_params(labelsize=11, colors='#354755')
     x_span = x[-1] - x[0]
     ax.set_xlim(x[0] - 0.02*x_span, x[-1] + 0.02*x_span)
@@ -215,7 +215,6 @@ def heat_profile_figure(heat_x, layers, tau, reference):
     """Сравнить численные и аналитические профили на одном графике."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-    from matplotlib.ticker import FuncFormatter
 
     figure, ax = plt.subplots(figsize=(7.1, 4.35), layout='constrained')
     styles = (
@@ -256,11 +255,8 @@ def heat_profile_figure(heat_x, layers, tau, reference):
     ax.grid(color='#d6dce2', linewidth=0.65)
     ax.set_axisbelow(True)
 
-    def format_tick(value, _):
-        return f'{value:g}'.replace('.', ',').replace('-', '−')
-
-    ax.xaxis.set_major_formatter(FuncFormatter(format_tick))
-    ax.yaxis.set_major_formatter(FuncFormatter(format_tick))
+    ax.xaxis.set_major_formatter(format_plot_tick)
+    ax.yaxis.set_major_formatter(format_plot_tick)
     style_legend = ax.legend(
         handles=[
             Line2D([], [], color='#7a8d9f', linewidth=3.1, label='Численное решение'),
@@ -281,7 +277,7 @@ def heat_surface(heat_x, layers, tau, reference):
     import matplotlib.pyplot as plt
     import numpy as np
     from matplotlib.lines import Line2D
-    from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
+    from matplotlib.ticker import FixedLocator, MaxNLocator
 
     # Для рисунка берём часть рассчитанных слоёв вместе с концами интервала.
     rows = np.linspace(0, len(layers) - 1, num=min(71, len(layers)), dtype=int)
@@ -321,9 +317,8 @@ def heat_surface(heat_x, layers, tau, reference):
     ax.xaxis.set_major_locator(FixedLocator([heat_x[0], (heat_x[0] + heat_x[-1])/2, heat_x[-1]]))
     ax.yaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
     ax.zaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    formatter = FuncFormatter(lambda value, _: f'{value:g}'.replace('-', '−').replace('.', ','))
     for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
-        axis.set_major_formatter(formatter)
+        axis.set_major_formatter(format_plot_tick)
         axis.set_pane_color((0.955, 0.965, 0.975, 1))
     ax.tick_params(labelsize=9.5, pad=2)
     ax.view_init(elev=27, azim=45)
@@ -367,10 +362,7 @@ def table(title, headers, rows):
     def line(values):
         return '| ' + ' | '.join(f'{v:>{w}}' for v, w in zip(values, widths)) + ' |'
 
-    print('\n' + title)
-    print(rule)
-    print(line(headers))
-    print(rule)
+    print('\n' + title, rule, line(headers), rule, sep='\n')
     for row in rows:
         print(line(row))
     print(rule)
