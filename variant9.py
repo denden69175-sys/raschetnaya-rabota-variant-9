@@ -172,8 +172,8 @@ def heat_reference():
     return exact
 
 
-def solution_figures(x, fd, fe, reference, heat_x, layers, tau):
-    """Построить график для ОДУ и профили решения уравнения теплопроводности."""
+def solution_figures(x, fd, fe, reference, heat_x, layers, tau, heat_exact):
+    """Построить график ОДУ и два сравнения для задачи теплопроводности."""
     import matplotlib.pyplot as plt
     from matplotlib.ticker import AutoMinorLocator
 
@@ -202,38 +202,102 @@ def solution_figures(x, fd, fe, reference, heat_x, layers, tau):
         ode_ax.set(title='Краевая задача для ОДУ', xlabel='x', ylabel='y(x)')
         ode_ax.legend(loc='upper left')
 
-        heat_figure, heat_ax = plt.subplots(figsize=(8.5, 5), layout='constrained')
-        profiles = (
-            (0, '#4d5b6b', 'o', ':'),
-            (1, '#157a9c', 's', '-'),
-            (2, '#6d4d9b', '^', '-'),
-            (5, '#22815d', 'D', '-'),
-            (10, '#b64432', 'v', '-'),
-        )
-        plotted = set()
-        for seconds, color, marker, linestyle in profiles:
-            j = min(round(seconds / tau), len(layers) - 1)
-            if j in plotted:
-                continue
-            plotted.add(j)
-            time_label = f'{j * tau:g}'.replace('.', ',')
-            heat_ax.plot(
-                heat_x, layers[j], color=color, linestyle=linestyle, linewidth=1.8,
-                marker=marker, markersize=4.4, markerfacecolor='white',
-                markevery=max(1, (len(heat_x) - 1) // 8), label=f'{time_label} с',
-            )
-        heat_ax.set(
-            title='Профили решения уравнения теплопроводности',
-            xlabel='x, м', ylabel='u(x, t)',
-        )
-        heat_ax.legend(title='Время', loc='lower left', ncol=2)
+        ode_ax.xaxis.set_minor_locator(AutoMinorLocator())
+        ode_ax.grid(axis='both', which='major')
+        ode_ax.set_axisbelow(True)
 
-        for ax in (ode_ax, heat_ax):
-            ax.xaxis.set_minor_locator(AutoMinorLocator())
-            ax.grid(axis='both', which='major')
-            ax.set_axisbelow(True)
+        profiles = heat_profile_figure(heat_x, layers, tau, heat_exact)
+        surface = heat_surface(heat_x, layers, tau, heat_exact)
+    return ode_figure, profiles, surface
 
-    return ode_figure, heat_figure
+
+def heat_profile_figure(heat_x, layers, tau, reference):
+    """Сравнить численные и аналитические профили в выбранные моменты времени."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure, ax = plt.subplots(figsize=(8.7, 5.5), layout='constrained')
+    colors = ('#46586b', '#117ba2', '#7451a2', '#167756', '#b13f2e')
+    time_handles = []
+    plotted = set()
+    for seconds, color in zip((0, 1, 2, 5, 10), colors):
+        j = min(round(seconds / tau), len(layers) - 1)
+        if j in plotted:
+            continue
+        plotted.add(j)
+        t = j * tau
+        analytical = [reference(x, t) for x in heat_x]
+        ax.plot(heat_x, layers[j], color=color, linewidth=2.3, alpha=0.72, zorder=3)
+        ax.plot(heat_x, analytical, color=color, linestyle='--', linewidth=1.5, zorder=4)
+        label = f'{t:g}'.replace('.', ',') + ' с'
+        time_handles.append(Line2D([], [], color=color, linewidth=2.5, label=label))
+
+    ax.set(title='Профили решения уравнения теплопроводности', xlabel='x, м', ylabel='u(x, t)')
+    ax.title.set_weight('bold')
+    ax.spines[['top', 'right']].set_visible(False)
+    ax.grid(color='#d6dce2')
+    ax.set_axisbelow(True)
+
+    style_legend = ax.legend(
+        handles=[
+            Line2D([], [], color='#293541', linewidth=2.3, alpha=0.72, label='Численное решение'),
+            Line2D([], [], color='#293541', linestyle='--', linewidth=1.5, label='Аналитическое решение'),
+        ],
+        loc='lower left', frameon=False,
+    )
+    ax.add_artist(style_legend)
+    ax.legend(
+        handles=time_handles, loc='upper center', bbox_to_anchor=(0.5, -0.15),
+        ncol=len(time_handles), frameon=False,
+    )
+    return figure
+
+
+def heat_surface(heat_x, layers, tau, reference):
+    """Построить численную поверхность и штриховую сетку аналитического решения."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.lines import Line2D
+
+    # Прореживаем временные слои для визуализации и сохраняем оба конца интервала.
+    rows = np.linspace(0, len(layers) - 1, num=min(71, len(layers)), dtype=int)
+    times = rows * tau
+    x_mesh, t_mesh = np.meshgrid(heat_x, times)
+    numerical = np.asarray([layers[j] for j in rows])
+    analytical = np.asarray([[reference(x, t) for x in heat_x] for t in times])
+
+    figure = plt.figure(figsize=(8.7, 6), layout='constrained')
+    ax = figure.add_subplot(projection='3d', computed_zorder=False)
+    surface = ax.plot_surface(
+        x_mesh, t_mesh, numerical, cmap='viridis', alpha=0.77,
+        rcount=len(rows), ccount=len(heat_x), linewidth=0, zorder=2,
+    )
+    # Сплошные сечения помогают проследить численный профиль вдоль x.
+    for row in np.linspace(0, len(rows) - 1, num=min(11, len(rows)), dtype=int):
+        ax.plot(heat_x, t_mesh[row], numerical[row],
+                color='#f4faf9', linewidth=0.85, alpha=0.85, zorder=3)
+    ax.plot_wireframe(
+        x_mesh, t_mesh, analytical,
+        rstride=max(1, (len(rows) - 1) // 10),
+        cstride=max(1, (len(heat_x) - 1) // 8),
+        color='#253241', linewidth=0.95, linestyles='--', alpha=0.92, zorder=4,
+    )
+    ax.set(
+        title='Решение уравнения теплопроводности в пространстве и времени',
+        xlabel='x, м', ylabel='t, с', zlabel='u(x, t)',
+    )
+    ax.title.set_weight('bold')
+    ax.view_init(elev=27, azim=45)
+    ax.set_box_aspect((1.05, 1.24, 0.78))
+    ax.legend(
+        handles=[
+            Line2D([], [], color=plt.colormaps['viridis'](0.54), linewidth=2, label='Численное решение'),
+            Line2D([], [], color='#253241', linewidth=1.25, linestyle='--', label='Аналитическое решение'),
+        ],
+        loc='upper center', bbox_to_anchor=(0.5, 0.94), ncol=2, frameon=False,
+    )
+    figure.colorbar(surface, ax=ax, label='u(x, t)', shrink=0.65, pad=0.06, aspect=21)
+    return figure
 
 
 def number(value, digits=8):
@@ -345,7 +409,7 @@ def report_heat():
     print(f'В точке x = 0,5 м при t = 10 с  |  схема {number(layers[-1][-1])}'
           f'  |  ряд {number(reference(0.5, 10))}')
     print(f'Максимальная невязка по временным слоям {rho:.2e}')
-    return x, layers, tau
+    return x, layers, tau, reference
 
 
 def main():
@@ -365,10 +429,11 @@ def main():
             raise
         parser.exit(1, '\nДля построения графиков установите Matplotlib командой python -m pip install matplotlib\n')
 
-    ode_figure, heat_figure = solution_figures(*ode_data, *heat_data)
-    ode_figure.canvas.manager.set_window_title('Вариант 9. Задание 1')
-    heat_figure.canvas.manager.set_window_title('Вариант 9. Задание 2')
-    print('\nГрафики открываются в двух окнах. Закройте их, чтобы завершить программу.', flush=True)
+    figures = solution_figures(*ode_data, *heat_data)
+    titles = ('Задание 1. Краевая задача', 'Задание 2. Профили', 'Задание 2. Сравнение в 3D')
+    for figure, title in zip(figures, titles):
+        figure.canvas.manager.set_window_title(f'Вариант 9. {title}')
+    print('\nОткрываются три окна с графиками. Закройте их, чтобы завершить программу.', flush=True)
     plt.show()
 
 
