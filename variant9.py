@@ -20,7 +20,7 @@ def sweep(a, b, c, d):
 
 
 def residual(a, b, c, d, y):
-    # Максимум |Ay − d| показывает, насколько точно решена дискретная система.
+    # Находим максимальную невязку |Ay − d| после подстановки y в систему.
     # У первой строки a[0] = 0, у последней c[-1] = 0, поэтому внешние узлы не нужны.
     n = len(y) - 1
     return max(abs(a[i]*y[max(0, i-1)] + b[i]*y[i]
@@ -31,9 +31,9 @@ def fem_element(start, h):
     """Посчитать локальную матрицу Галёркина и правую часть двумя узлами Гаусса."""
     matrix = [[0.0, 0.0], [0.0, 0.0]]
     load = [0.0, 0.0]
-    deriv = (-1/h, 1/h)
+    deriv = (-1/h, 1/h)  # Производные базисных функций по x.
     for z in (-1/math.sqrt(3), 1/math.sqrt(3)):
-        phi = ((1-z)/2, (1+z)/2)
+        phi = ((1-z)/2, (1+z)/2)  # Базисные функции левого и правого узлов.
         x = start + h*phi[1]
         weight = h/2
         for i in range(2):
@@ -45,7 +45,7 @@ def fem_element(start, h):
 
 
 def ode(n=10, fem=False):
-    # Задание 1. Решаем y″ + 3y′ − y/x = x + 1 на одной сетке для МКР и МКЭ.
+    # Задание 1. По умолчанию используем МКР, при fem=True — МКЭ.
     h = 0.3 / n
     x = [1.2 + i*h for i in range(n+1)]
     a, b, c, d = ([0.0]*(n+1) for _ in range(4))
@@ -84,6 +84,7 @@ def ode(n=10, fem=False):
 
 
 def polynomial_value(coefficients, x):
+    # Вычисляем значение многочлена в точке x по его коэффициентам.
     return sum(value*x**k for k, value in enumerate(coefficients))
 
 
@@ -112,7 +113,7 @@ def ode_reference():
 
 
 def heat(n=40, m=2000):
-    # Задание 2. Для uₜ = 0,1uₓₓ строим сетку по пространству и времени.
+    # Задание 2. Решаем уравнение теплопроводности прогонкой по временным слоям.
     length, diffusivity = 0.5, 0.1
     h, tau = length/n, 10/m
     r = diffusivity*tau/h**2
@@ -136,6 +137,7 @@ def heat(n=40, m=2000):
 
 
 def heat_reference():
+    # Аналитическое решение состоит из полинома P и ряда Фурье.
     # Полином P(x,t) = P0(x) + t P1(x) + t² P2(x) удовлетворяет уравнению и краевым условиям.
     # После вычитания P остаётся задача с однородными краевыми условиями.
     def polynomial(lower, left, right):
@@ -176,7 +178,7 @@ def heat_reference():
         modes.append((mu, coef))
 
     def exact(x, t):
-        # На начальном слое возвращаем заданный профиль. При t > 0 каждая мода экспоненциально затухает.
+        # Значение решения в (x, t). При t = 0 берём начальный профиль.
         if t == 0:
             return 2*x
         return (polynomial_value(p0, x) + t*polynomial_value(p1, x) + t*t*polynomial_value(p2, x)
@@ -212,7 +214,7 @@ def heat_profile_figure(heat_x, layers, tau, reference):
 
     figure, ax = plt.subplots(figsize=(9, 5))
     dense_x = np.linspace(heat_x[0], heat_x[-1], 400)
-    # Сравниваем решения в фактические моменты расчётной сетки.
+    # Срезы при 0, 1, 2, 5 и 10 с берём на ближайших слоях сетки.
     rows = dict.fromkeys(min(round(time / tau), len(layers) - 1) for time in (0, 1, 2, 5, 10))
     for row in rows:
         time = row * tau
@@ -251,6 +253,7 @@ def heat_surface(heat_x, layers, tau, reference):
 
     figure = plt.figure(figsize=(9, 6))
     ax = figure.add_subplot(projection='3d')
+    # Цветная поверхность показывает расчёт, чёрная сетка — аналитический ряд.
     surface = ax.plot_surface(x_mesh, t_mesh, numerical, cmap='viridis',
                               edgecolor='none', alpha=.55, rcount=len(rows), ccount=len(heat_x))
     ax.plot_wireframe(x_mesh, t_mesh, np.asarray(analytical), color='black',
@@ -281,6 +284,7 @@ def number(value, digits=8):
 
 
 def section(title):
+    # Печатаем заголовок раздела и подчёркивание.
     print(f'\n{title}\n{"=" * len(title)}')
 
 
@@ -291,12 +295,14 @@ def table(title, headers, rows):
     rule = '+' + '+'.join('-' * (width + 2) for width in widths) + '+'
 
     def line(values):
+        # Выравниваем значения строки по ширине столбцов.
         return '| ' + ' | '.join(f'{v:>{w}}' for v, w in zip(values, widths)) + ' |'
 
     print('\n' + title, rule, line(headers), rule, *map(line, rows), rule, sep='\n')
 
 
 def report_ode():
+    # Решаем первое задание, печатаем таблицы 1–3 и возвращаем данные для графика.
     section('Задание 1. Краевая задача для ОДУ')
     print("Уравнение  y'' + 3y' - y/x = x + 1,   1,2 <= x <= 1,5")
     print("Условия    y'(1,2) = 1,   3y'(1,5) + 2y(1,5) = 0,5")
@@ -345,6 +351,7 @@ def heat_diagnostics(layers, fine, h, tau, reference):
 
 
 def report_heat():
+    # Решаем второе задание, печатаем таблицы 4–6 и возвращаем данные для графиков.
     section('Задание 2. Уравнение теплопроводности')
     print('Уравнение  u_t = 0,1 u_xx,   0 <= x <= 0,5,   0 <= t <= 10')
     print('Условия    u(x,0) = 2x,   u(0,t) = t/10,   -u_x(0,5,t) + 0,1u(0,5,t) = 0,1t^2')
@@ -390,6 +397,7 @@ def report_heat():
 
 
 def main():
+    # Запускаем оба задания и строим три графика, если нет флага --no-plots.
     parser = argparse.ArgumentParser(description='Расчётная работа по вычислительной механике, вариант 9.')
     parser.add_argument('--no-plots', action='store_true', help='вывести таблицы без открытия графиков')
     args = parser.parse_args()
