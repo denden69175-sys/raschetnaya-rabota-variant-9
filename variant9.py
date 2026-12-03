@@ -220,6 +220,25 @@ def ode_comparison_figure(x, fd, fe, reference):
     ax.set_axisbelow(True)
     ax.grid(color='#d7dfe4', linewidth=0.74)
     ax.legend(loc='upper left', handlelength=3.4, fontsize=11.2)
+
+    # Показываем реальные значения у правой границы в более крупном масштабе.
+    # Между узлами численные линии остаются теми же отрезками, что на общем графике.
+    inset = ax.inset_axes([.57, .13, .40, .40])
+    right = x[-1]
+    left = right - .1*(right - x[-2])
+    zoom_x = np.linspace(left, right, 100)
+    zoom_ref = [reference(xi) for xi in zoom_x]
+    inset.plot(zoom_x, np.interp(zoom_x, x, fd), '-', color='#1f77b4', linewidth=1.8)
+    inset.plot(zoom_x, np.interp(zoom_x, x, fe), ':', color='#e97007', linewidth=1.8)
+    inset.plot(zoom_x, zoom_ref, 'k--', linewidth=1.2)
+    inset.set(xlim=(left, right), title='Увеличение у правого края')
+    inset.title.set_fontsize(9)
+    inset.set_xticks([left, right])
+    inset.xaxis.set_major_formatter(FuncFormatter(lambda value, _: number(value, 3)))
+    inset.yaxis.set_major_locator(MaxNLocator(nbins=3))
+    inset.yaxis.set_major_formatter(FuncFormatter(lambda value, _: number(value, 4)))
+    inset.tick_params(labelsize=8, pad=2)
+    inset.grid(alpha=.22)
     return figure
 
 
@@ -228,6 +247,7 @@ def heat_profile_figure(heat_x, layers, tau, reference):
     import matplotlib.pyplot as plt
     import numpy as np
     from matplotlib.lines import Line2D
+    from matplotlib.ticker import FixedLocator, MaxNLocator
 
     figure, ax = plt.subplots(figsize=(7.1, 4.35), layout='constrained')
     styles = (
@@ -283,6 +303,27 @@ def heat_profile_figure(heat_x, layers, tau, reference):
         handles=time_handles, loc='upper center', bbox_to_anchor=(0.5, -0.17),
         ncol=len(time_handles), frameon=False, fontsize=9.5, columnspacing=1.5,
     )
+
+    # При t = 1 с различие хорошо видно у правого края на более узкой шкале.
+    j = min(round(1 / tau), len(layers) - 1)
+    if j > 0:
+        zoom_x = heat_x[-10:]
+        zoom_t = j*tau
+        zoom_dense = np.linspace(zoom_x[0], zoom_x[-1], 120)
+        inset = ax.inset_axes([.14, .20, .37, .30])
+        inset.plot(zoom_x, layers[j][-len(zoom_x):], 's-', color='#ff9d4d',
+                   markerfacecolor='white', markersize=3.2, linewidth=1.8)
+        inset.plot(zoom_dense, [reference(x, zoom_t) for x in zoom_dense],
+                   color='#7a3000', linestyle=dash, linewidth=1.5)
+        inset.set(xlim=(zoom_x[0], zoom_x[-1]),
+                  title=f'Правый край, t = {zoom_t:g} с')
+        inset.title.set_fontsize(9)
+        inset.xaxis.set_major_locator(FixedLocator([zoom_x[0], zoom_x[-1]]))
+        inset.xaxis.set_major_formatter(format_plot_tick)
+        inset.yaxis.set_major_locator(MaxNLocator(nbins=3))
+        inset.yaxis.set_major_formatter(format_plot_tick)
+        inset.tick_params(labelsize=8, pad=2)
+        inset.grid(alpha=.22)
     return figure
 
 
@@ -314,6 +355,10 @@ def heat_surface(heat_x, layers, tau, reference):
         rcount=len(rows), ccount=len(heat_x), linewidth=0, zorder=2,
     )
     ax.plot_wireframe(
+        x_mesh, t_mesh, numerical, **mesh_steps,
+        color='#c0ead8', linewidth=1.55, alpha=.92, zorder=3,
+    )
+    ax.plot_wireframe(
         x_mesh, t_mesh, analytical, **mesh_steps,
         color=dashed_color, linewidth=1.2, linestyles=dashes, zorder=4,
     )
@@ -335,7 +380,8 @@ def heat_surface(heat_x, layers, tau, reference):
     figure.colorbar(surface, ax=ax, shrink=0.68, pad=0.09, label='u(x, t)')
     figure.legend(
         handles=(
-            Patch(facecolor=plt.colormaps['viridis'](0.55), alpha=0.66, label='Численное решение'),
+            Patch(facecolor=plt.colormaps['viridis'](0.55), edgecolor='#c0ead8',
+                  alpha=0.66, label='Численное решение'),
             Line2D([], [], color=dashed_color, linewidth=1.45, linestyle=dashes,
                    label='Аналитическое решение'),
         ),
