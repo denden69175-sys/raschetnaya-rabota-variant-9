@@ -187,212 +187,84 @@ def heat_reference():
     return exact
 
 
-def format_plot_tick(value, _):
-    return f'{value:g}'.replace('.', ',').replace('-', '−')
-
-
 def ode_comparison_figure(x, fd, fe, reference):
-    """Показать решения и их знаковые отклонения во всех узлах."""
+    """Сравнить МКР, МКЭ и аналитическое решение на одном графике."""
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
 
-    figure, (ax, errors) = plt.subplots(
-        nrows=2, figsize=(8.8, 3.55), sharex=True, layout='constrained',
-        gridspec_kw={'height_ratios': (1.85, 1)},
-    )
-    dense_x = np.linspace(x[0], x[-1], 401)
-    ax.plot(
-        dense_x, [reference(xi) for xi in dense_x], 'k--', linewidth=1.5,
-        label='Аналитическое решение', zorder=5,
-    )
-    reference_nodes = [reference(xi) for xi in x]
-    for values, style, color, label in (
-        (fd, 'o-', '#1f77b4', 'МКР'),
-        (fe, 's:', '#e67700', 'МКЭ'),
-    ):
-        ax.plot(x, values, style, color=color, linewidth=2.2, markersize=4.4,
-                label=label, zorder=3)
-        delta = [value - exact for value, exact in zip(values, reference_nodes)]
-        errors.plot(x, delta, style, color=color, linewidth=1.75, markersize=3.6,
-                    zorder=3)
-
-    ax.set_title('Решение краевой задачи', fontsize=13, fontweight='semibold')
-    ax.set_ylabel('y(x)', fontsize=11)
-    ax.legend(loc='upper left', handlelength=2.8, fontsize=10.4)
-    errors.set_title('Отклонение в узлах (численное − аналитическое)', fontsize=10.6)
-    errors.set_ylabel('Δy (10⁻⁴)', fontsize=10.7)
-    errors.set_xlabel('x', fontsize=11)
-    errors.axhline(0, color='#687986', linewidth=0.9, zorder=2)
-
-    x_span = x[-1] - x[0]
-    ax.set_xlim(x[0] - 0.02*x_span, x[-1] + 0.02*x_span)
-    errors.xaxis.set_major_locator(FixedLocator([x[0] + i*x_span/3 for i in range(4)]))
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    errors.yaxis.set_major_locator(MaxNLocator(nbins=3))
-    decimal_comma = FuncFormatter(lambda value, _: f'{value:.2f}'.replace('.', ','))
-    errors.xaxis.set_major_formatter(decimal_comma)
-    ax.yaxis.set_major_formatter(decimal_comma)
-    # Масштабируем только подписи шкалы, сохраняя исходные разности на графике.
-    errors.yaxis.set_major_formatter(FuncFormatter(
-        lambda value, _: f'{value*1e4:g}'.replace('.', ',').replace('-', '−')
-    ))
-    for panel in (ax, errors):
-        panel.spines[['top', 'right']].set_visible(False)
-        panel.tick_params(labelsize=10, colors='#354755')
-        panel.grid(color='#d7dfe4', linewidth=0.67)
-        panel.set_axisbelow(True)
-    figure.align_ylabels()
+    dense_x = np.linspace(x[0], x[-1], 400)
+    figure, ax = plt.subplots(figsize=(7.1, 3.65))
+    ax.plot(dense_x, [reference(xi) for xi in dense_x], 'k--',
+            linewidth=1.35, label='Аналитическое решение', zorder=3)
+    ax.plot(x, fd, 'o-', color='tab:blue', markersize=5, linewidth=1.7, label='МКР')
+    ax.plot(x, fe, 's:', color='tab:orange', markersize=3.5, linewidth=1.6,
+            label='МКЭ', zorder=4)
+    ax.set(xlabel='x', ylabel='y(x)')
+    ax.grid(alpha=.25)
+    ax.legend()
+    figure.tight_layout()
     return figure
 
 
 def heat_profile_figure(heat_x, layers, tau, reference):
-    """Показать профили и их разность во всех узлах расчётной сетки."""
+    """Показать срезы численного и аналитического решений в одни и те же моменты."""
     import matplotlib.pyplot as plt
     import numpy as np
     from matplotlib.lines import Line2D
-    from matplotlib.ticker import MaxNLocator
 
-    figure, (ax, ax_error) = plt.subplots(
-        2, 1, figsize=(7.1, 4.45), sharex=True, layout='constrained',
-        gridspec_kw={'height_ratios': (2, 1)},
-    )
-    styles = (
-        (0, '#7bb1d8', '#1f77b4', 'o'),
-        (1, '#ffb36e', '#c85700', 's'),
-        (2, '#8bc68a', '#1d721e', '^'),
-        (5, '#ec8684', '#b32227', 'D'),
-        (10, '#c3a9dc', '#6f4298', 'v'),
-    )
-    dash = (0, (5, 4))
-    time_handles = []
-    plotted = set()
-    marker_step = max(1, (len(heat_x) - 1) // 5)
-    dense_x = np.linspace(heat_x[0], heat_x[-1], 401)
-    for profile, (seconds, light, dark, marker) in enumerate(styles):
-        j = min(round(seconds / tau), len(layers) - 1)
-        if j in plotted:
-            continue
-        plotted.add(j)
-        t = j * tau
-        numerical = layers[j]
-        analytical = [reference(x, t) for x in dense_x]
-        difference = [value - reference(x, t) for x, value in zip(heat_x, numerical)]
-        markers = dict(marker=marker, markerfacecolor='white',
-                       markevery=(profile % marker_step, marker_step))
-        ax.plot(heat_x, numerical, color=light, linewidth=3.1, zorder=3)
-        ax.plot(dense_x, analytical, color=dark, linewidth=1.5, linestyle=dash, zorder=4)
-        ax.plot(heat_x, numerical, color=dark, linestyle='none', markersize=4.2, zorder=5, **markers)
-        ax_error.plot(heat_x, difference, color=dark, linewidth=1.4, markersize=3.4, zorder=3, **markers)
-        label = f'{t:g}'.replace('.', ',') + ' с'
-        time_handles.append(Line2D(
-            [], [], color=dark, marker=marker, markerfacecolor='white',
-            markersize=4.5, linewidth=1.1, label=label,
-        ))
+    figure, ax = plt.subplots(figsize=(9, 5))
+    dense_x = np.linspace(heat_x[0], heat_x[-1], 400)
+    # Сравниваем решения в фактические моменты расчётной сетки.
+    rows = dict.fromkeys(min(round(time / tau), len(layers) - 1) for time in (0, 1, 2, 5, 10))
+    for row in rows:
+        time = row * tau
+        line, = ax.plot(heat_x, layers[row], 'o-', linewidth=1.2, markersize=3,
+                        alpha=.78, label=f't = {time:g} с')
+        ax.plot(dense_x, [reference(x, time) for x in dense_x], '--',
+                color=line.get_color(), linewidth=1.6)
 
-    ax.set_title('Профили решения уравнения теплопроводности', fontsize=12, fontweight='bold')
-    ax.set_ylabel('u(x, t)')
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax.legend(
-        handles=[
-            Line2D([], [], color='#7a8d9f', linewidth=3.1, label='Численное решение'),
-            Line2D([], [], color='#293541', linestyle=dash, linewidth=1.5, label='Аналитическое решение'),
-        ],
-        loc='lower left', frameon=False, handlelength=3.3, fontsize=9.5,
-    )
-
-    ax_error.axhline(0, color='#8a969f', linewidth=1.9, linestyle='--', zorder=2)
-    ax_error.set_title('Разность «численное − аналитическое»', loc='left', fontsize=10)
-    ax_error.set(xlabel='x, м', ylabel='Δu')
-    ax_error.margins(x=0.025, y=0.15)
-    ax_error.yaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax_error.xaxis.set_major_formatter(format_plot_tick)
-    figure.legend(handles=time_handles, loc='outside lower center', ncols=len(time_handles),
-                  frameon=False, fontsize=9.5, columnspacing=1.5)
-
-    for axis in (ax, ax_error):
-        axis.yaxis.set_major_formatter(format_plot_tick)
-        axis.tick_params(labelsize=9.5, pad=2)
-        axis.spines[['top', 'right']].set_visible(False)
-        axis.grid(color='#d6dce2', linewidth=0.65)
-        axis.set_axisbelow(True)
-
+    handles, _ = ax.get_legend_handles_labels()
+    handles.extend([
+        Line2D([], [], color='black', marker='o', markersize=3, label='Численное решение'),
+        Line2D([], [], color='black', linestyle='--', label='Аналитический ряд'),
+    ])
+    ax.set(xlabel='x, м', ylabel='u(x,t)')
+    ax.grid(alpha=.25)
+    ax.legend(handles=handles, ncol=2)
+    figure.tight_layout()
     return figure
 
 
 def heat_surface(heat_x, layers, tau, reference):
-    """Сравнить численную поверхность и аналитическую сетку на общих осях."""
+    """Показать численную поверхность и аналитический ряд на общих осях."""
     import matplotlib.pyplot as plt
     import numpy as np
-    from matplotlib.cm import ScalarMappable
-    from matplotlib.colors import LinearSegmentedColormap, Normalize
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
-    from matplotlib.ticker import FixedLocator, MaxNLocator
 
-    # Для рисунка берём часть рассчитанных слоёв вместе с концами интервала.
-    rows = np.linspace(0, len(layers) - 1, num=min(71, len(layers)), dtype=int)
+    # Для рисунка берём часть временных слоёв вместе с последним.
+    last_row = len(layers) - 1
+    step = max(1, last_row // 100)
+    rows = np.unique(np.r_[np.arange(0, last_row + 1, step), last_row])
     times = rows * tau
     x_mesh, t_mesh = np.meshgrid(heat_x, times)
-    numerical = np.asarray([layers[j] for j in rows])
-    analytical = np.asarray([[reference(x, t) for x in heat_x] for t in times])
-    difference = np.abs(numerical - analytical)
-    # Цвет ячейки задаёт средняя абсолютная разность в её четырёх вершинах.
-    cell_difference = (difference[:-1, :-1] + difference[1:, :-1]
-                       + difference[:-1, 1:] + difference[1:, 1:]) / 4
-    color_scale = Normalize(vmin=0.0, vmax=max(difference.max(), np.finfo(float).eps))
-    palette = LinearSegmentedColormap.from_list('heat_error', ('#faf0ce', '#efbe69', '#c87737'))
-    mesh_steps = {
-        'rstride': max(1, (len(rows) - 1) // 10),
-        'cstride': max(1, (len(heat_x) - 1) // 5),
-    }
+    numerical = np.asarray(layers)[rows]
+    analytical = [[reference(x, time) for x in heat_x] for time in times]
 
-    dashed_color = '#172d44'
-    dashes = (0, (4.4, 3.2))
-    figure = plt.figure(figsize=(7.1, 4.55), layout='constrained')
-    ax = figure.add_subplot(projection='3d', computed_zorder=False)
-    ax.plot_surface(
-        x_mesh, t_mesh, numerical,
-        facecolors=palette(color_scale(cell_difference)), shade=False,
-        rcount=len(rows), ccount=len(heat_x), linewidth=0, zorder=2,
-    )
-    ax.plot_wireframe(
-        x_mesh, t_mesh, numerical, **mesh_steps,
-        color='#fff1ce', linewidth=1.65, alpha=.95, zorder=3,
-    )
-    ax.plot_wireframe(
-        x_mesh, t_mesh, analytical, **mesh_steps,
-        color=dashed_color, linewidth=1.2, linestyles=dashes, zorder=4,
-    )
-    ax.set(xlabel='x, м', ylabel='t, с', zlabel='u(x, t)')
-    ax.set_xlim(heat_x[0], heat_x[-1])
-    ax.set_ylim(times[0], times[-1])
-    low, high = min(numerical.min(), analytical.min()), max(numerical.max(), analytical.max())
-    margin = 0.045 * (high - low)
-    ax.set_zlim(low - margin, high + margin)
-    ax.xaxis.set_major_locator(FixedLocator([heat_x[0], (heat_x[0] + heat_x[-1])/2, heat_x[-1]]))
-    ax.yaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    ax.zaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
-        axis.set_major_formatter(format_plot_tick)
-        axis.set_pane_color((0.955, 0.965, 0.975, 1))
-    ax.tick_params(labelsize=9.5, pad=2)
-    ax.view_init(elev=27, azim=45)
-    ax.set_box_aspect((1.05, 1.24, 0.78))
-    bar = figure.colorbar(
-        ScalarMappable(norm=color_scale, cmap=palette), ax=ax, shrink=0.68, pad=0.09,
-        label='Абсолютная разность решений',
-    )
-    bar.ax.yaxis.set_major_formatter(format_plot_tick)
-    figure.legend(
-        handles=(
-            Patch(facecolor=palette(0.56), edgecolor='#fff1ce', label='Численное решение'),
-            Line2D([], [], color=dashed_color, linewidth=1.45, linestyle=dashes,
-                   label='Аналитическое решение'),
-        ),
-        loc='outside upper center', ncols=2, frameon=False, handlelength=3.1,
-        fontsize=10.5,
-    )
+    figure = plt.figure(figsize=(9, 6))
+    ax = figure.add_subplot(projection='3d')
+    surface = ax.plot_surface(x_mesh, t_mesh, numerical, cmap='viridis',
+                              edgecolor='none', alpha=.55, rcount=len(rows), ccount=len(heat_x))
+    ax.plot_wireframe(x_mesh, t_mesh, np.asarray(analytical), color='black',
+                      linewidth=.55, rstride=5, cstride=2)
+    ax.set(xlabel='x, м', ylabel='t, с', zlabel='u(x,t)')
+    ax.view_init(28, -60)
+    ax.legend(handles=[
+        Patch(facecolor=plt.cm.viridis(.55), alpha=.55, label='Численное решение'),
+        Line2D([], [], color='black', label='Аналитический ряд'),
+    ], loc='upper left')
+    figure.colorbar(surface, ax=ax, shrink=.65, pad=.12)
+    figure.tight_layout()
     return figure
 
 
