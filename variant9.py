@@ -13,11 +13,10 @@ def sweep(a, b, c, d):
         z = b[i] + a[i] * p[i - 1]
         p[i] = -c[i] / z
         q[i] = (d[i] - a[i] * q[i - 1]) / z
-    # В последней строке c[-1] = 0, поэтому обратный ход начинается с y[-1] = q[-1].
-    y = q[:]
+    # Обратный ход заменяет q на решение, начиная с готового значения q[-1].
     for i in range(len(b) - 2, -1, -1):
-        y[i] += p[i] * y[i + 1]
-    return y
+        q[i] += p[i] * q[i + 1]
+    return q
 
 
 def residual(a, b, c, d, y):
@@ -105,8 +104,7 @@ def ode_reference():
         return 3*polynomial_value(derivative, 0.3) + 2*polynomial_value(c, 0.3)
 
     # base даёт y′(1,2) = 1 и содержит правую часть x(x + 1) = 2,64 + 3,4s + s².
-    # Добавляем однородное решение hom с y(1,2) = 1 и y′(1,2) = 0.
-    # Подбираем его множитель, чтобы выполнить правое краевое условие.
+    # Подбираем коэффициент при hom с y′(1,2) = 0, чтобы выполнить правое условие.
     base = coefficients(0, 1, [2.64, 3.4, 1])
     hom = coefficients(1, 0, [])
     initial = (0.5-right(base))/right(hom)
@@ -288,17 +286,14 @@ def section(title):
 
 def table(title, headers, rows):
     """Напечатать таблицу с шириной столбцов по содержимому."""
-    rows = [tuple(str(value) for value in row) for row in rows]
+    rows = [tuple(map(str, row)) for row in rows]
     widths = [max(len(value) for value in column) for column in zip(headers, *rows)]
     rule = '+' + '+'.join('-' * (width + 2) for width in widths) + '+'
 
     def line(values):
         return '| ' + ' | '.join(f'{v:>{w}}' for v, w in zip(values, widths)) + ' |'
 
-    print('\n' + title, rule, line(headers), rule, sep='\n')
-    for row in rows:
-        print(line(row))
-    print(rule)
+    print('\n' + title, rule, line(headers), rule, *map(line, rows), rule, sep='\n')
 
 
 def report_ode():
@@ -318,20 +313,18 @@ def report_ode():
     print('МКЭ использует линейные элементы и двухточечную квадратуру Гаусса.')
     print('Обе системы решаются прогонкой. Эталон — степенной ряд до степени 46.')
     headers = ('i', 'x', 'a', 'b', 'c', 'd')
-    for title, system, indices in (
-        ('Таблица 1. Коэффициенты системы МКР после исключения', fd_system, range(len(x))),
-        ('Таблица 2. Коэффициенты глобальной системы МКЭ', fe_system, range(len(x))),
+    for title, system in (
+        ('Таблица 1. Коэффициенты системы МКР после исключения', fd_system),
+        ('Таблица 2. Коэффициенты глобальной системы МКЭ', fe_system),
     ):
-        table(title, headers, [
-            (i, number(x[i], 2), *(number(diag[i], 6) for diag in system))
-            for i in indices
-        ])
+        rows = ((i, number(xi, 2), *(number(diag[i], 6) for diag in system))
+                for i, xi in enumerate(x))
+        table(title, headers, rows)
 
+    rows = ((number(xi, 2), *map(number, values))
+            for xi, *values in zip(x, fd, fe, series, fd_errors, fe_errors))
     table('Таблица 3. Решения и абсолютные ошибки в узлах',
-          ('x', 'МКР', 'МКЭ', 'Ряд', 'Ошибка МКР', 'Ошибка МКЭ'), [
-              (number(xi, 2), *(number(value) for value in values))
-              for xi, *values in zip(x, fd, fe, series, fd_errors, fe_errors)
-          ])
+          ('x', 'МКР', 'МКЭ', 'Ряд', 'Ошибка МКР', 'Ошибка МКЭ'), rows)
     for name, errors, res in (('МКР', fd_errors, rfd), ('МКЭ', fe_errors, rfe)):
         index = max(range(len(x)), key=errors.__getitem__)
         print(f'{name}   Макс. ошибка {number(errors[index])} при x = {number(x[index], 2)}'
@@ -368,28 +361,25 @@ def report_heat():
     sample_i = (0, 10, 20, 30, 40)
     sample_j = (0, 1, 200, 400, 1000, 2000)
     headers = ('t, с', *(f'x = {number(x[i], 3)}' for i in sample_i))
-    table('Таблица 4. Численное решение в выбранных точках', headers, [
-        (number(j*tau, 3), *(number(layers[j][i], 6) for i in sample_i))
-        for j in sample_j
-    ])
-    table('Таблица 5. Абсолютная ошибка относительно ряда Фурье', headers, [
+    table('Таблица 4. Численное решение в выбранных точках', headers, (
+        (number(j*tau, 3), *(number(layers[j][i], 6) for i in sample_i)) for j in sample_j
+    ))
+    table('Таблица 5. Абсолютная ошибка относительно ряда Фурье', headers, (
         (number(j*tau, 3), *(number(abs(layers[j][i] - reference(x[i], j*tau)), 6)
                              for i in sample_i))
         for j in sample_j
-    ])
+    ))
 
     # Сравниваем основную и сгущённую сетки на одном и том же последнем слое t = 10.
     fine, _ = heat(2*n, 2*m)
     common, common_final, reference_error, fine_error = heat_diagnostics(layers, fine, h, tau, reference)
     coarse_error = max(abs(value - reference(i*h, 10)) for i, value in enumerate(layers[-1]))
-    convergence = [(n, m, h, tau, coarse_error), (2*n, 2*m, h/2, tau/2, fine_error)]
+    grids = ((n, m, h, tau, coarse_error), (2*n, 2*m, h/2, tau/2, fine_error))
+    rows = ((nx, nt, number(dx, 5), number(dt, 4), number(error))
+            for nx, nt, dx, dt, error in grids)
     table('Таблица 6. Сгущение сетки (t = 10 с)',
-          ('N', 'M', 'h, м', 'Шаг времени, с', 'Макс. ошибка'), [
-              (nx, nt, number(dx, 5), number(dt, 4), number(error))
-              for nx, nt, dx, dt, error in convergence
-          ])
-    reduction = convergence[0][-1] / convergence[1][-1]
-    print(f'При сгущении сетки ошибка снизилась в {number(reduction, 2)} раза.')
+          ('N', 'M', 'h, м', 'Шаг времени, с', 'Макс. ошибка'), rows)
+    print(f'При сгущении сетки ошибка снизилась в {number(coarse_error / fine_error, 2)} раза.')
     print(f'В точке x = 0,5 м при t = 10 с  |  схема {number(layers[-1][-1])}'
           f'  |  ряд {number(reference(0.5, 10))}')
     print(f'Максимальная невязка по временным слоям {rho:.2e}')
