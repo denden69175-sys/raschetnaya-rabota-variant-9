@@ -28,43 +28,60 @@ def residual(a, b, c, d, y):
                    + c[i]*y[min(n, i+1)] - d[i]) for i in range(n+1))
 
 
+def fem_element(start, h):
+    """Посчитать локальную матрицу Галёркина и правую часть двумя узлами Гаусса."""
+    matrix = [[0.0, 0.0], [0.0, 0.0]]
+    load = [0.0, 0.0]
+    deriv = (-1/h, 1/h)
+    for z in (-1/math.sqrt(3), 1/math.sqrt(3)):
+        phi = ((1-z)/2, (1+z)/2)
+        x = start + h*phi[1]
+        weight = h/2
+        for i in range(2):
+            load[i] -= weight*(x+1)*phi[i]
+            for j in range(2):
+                integrand = deriv[i]*deriv[j] - 3*phi[i]*deriv[j] + phi[i]*phi[j]/x
+                matrix[i][j] += weight*integrand
+    return matrix, load
+
+
 def ode(n=10, fem=False):
     # Задание 1. Решаем y″ + 3y′ − y/x = x + 1 на одной сетке для МКР и МКЭ.
     h = 0.3 / n
     x = [1.2 + i*h for i in range(n+1)]
     a, b, c, d = ([0.0]*(n+1) for _ in range(4))
     if fem:
-        # Вес w(x) = exp(3(x − 1,2)) переводит уравнение в форму
-        # −(w y′)′ + w y/x = −w(x + 1). На каждом элементе берём две линейные функции формы.
-        deriv = [-1/h, 1/h]
+        # Суммируем локальные вклады по общим узлам.
         for e in range(n):
-            # Переносим два узла Гаусса с [−1, 1] на элемент [x[e], x[e+1]].
-            for z in (-1/math.sqrt(3), 1/math.sqrt(3)):
-                phi = [(1-z)/2, (1+z)/2]
-                xx = x[e] + h*phi[1]
-                w = math.exp(3*(xx-1.2))*h/2
+            matrix, load = fem_element(x[e], h)
+            for i in range(2):
+                d[e+i] += load[i]
                 for j in range(2):
-                    row = e+j
-                    d[row] -= w*(xx+1)*phi[j]
-                    # Суммируем локальные вклады в трёх диагоналях глобальной матрицы.
-                    for k in range(2):
-                        band = (a, b, c)[k-j+1]
-                        band[row] += w*(deriv[j]*deriv[k]+phi[j]*phi[k]/xx)
+                    band = (a, b, c)[j-i+1]
+                    band[e+i] += matrix[i][j]
         # Граничные члены слабой формы при y′(1,2) = 1 и y′(1,5) = 1/6 − 2y(1,5)/3.
-        weight = math.exp(0.9)
         d[0] -= 1
-        b[n] += 2*weight/3
-        d[n] += weight/6
+        b[n] += 2/3
+        d[n] += 1/6
     else:
-        # Слева используем разность вперёд для y′(1,2) = 1.
-        b[0], c[0], d[0] = -1, 1, h
+        if n < 2:
+            raise ValueError('Для трёхточечных краевых формул нужны хотя бы два интервала')
         # Внутри используем центральные разности для y′ и y″. Строки умножаем на h².
         for i in range(1, n):
             a[i], b[i], c[i], d[i] = 1-1.5*h, -2-h*h/x[i], 1+1.5*h, h*h*(x[i]+1)
-        # Справа используем разность назад в условии 3y′(1,5) + 2y(1,5) = 0,5.
-        a[n], b[n], d[n] = -3, 3+2*h, 0.5*h
+        # Краевые формулы второго порядка содержат y[2] и y[n-2].
+        # Исключаем их с помощью соседних внутренних строк, чтобы применить прогонку.
+        b[0], c[0], d[0] = -3 + a[1]/c[1], 4 + b[1]/c[1], 2*h + d[1]/c[1]
+        a[n] = -4 - b[n-1]/a[n-1]
+        b[n] = 3 + 4*h/3 - c[n-1]/a[n-1]
+        d[n] = h/3 - d[n-1]/a[n-1]
     y = sweep(a, b, c, d)
-    return x, y, (a, b, c, d), residual(a, b, c, d, y)
+    rho = residual(a, b, c, d, y)
+    if not fem:
+        original_left = -3*y[0] + 4*y[1] - y[2] - 2*h
+        original_right = y[n-2] - 4*y[n-1] + (3 + 4*h/3)*y[n] - h/3
+        rho = max(rho, abs(original_left), abs(original_right))
+    return x, y, (a, b, c, d), rho
 
 
 def polynomial_value(coefficients, x):
@@ -177,22 +194,17 @@ def format_plot_tick(value, _):
 def ode_comparison_figure(x, fd, fe, reference):
     """Сравнить значения двух численных методов со степенным рядом."""
     import matplotlib.pyplot as plt
+    import numpy as np
     from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
 
     figure, ax = plt.subplots(figsize=(8.8, 3.55), layout='constrained')
+    dense_x = np.linspace(x[0], x[-1], 401)
     ax.plot(
-        x, fd, color='#ad4b2d', linewidth=2.1, marker='o', markersize=4.8,
-        label='Метод конечных разностей', zorder=2,
+        dense_x, [reference(xi) for xi in dense_x], 'k--', linewidth=1.5,
+        label='Аналитическое решение', zorder=5,
     )
-    ax.plot(
-        x, fe, color='#69b0d7', linewidth=3.7,
-        label='Метод конечных элементов', zorder=3,
-    )
-    # Тёмный пунктир поверх широкой линии МКЭ показывает совпадение в масштабе графика.
-    ax.plot(
-        x, reference, color='#15334d', linewidth=1.55,
-        linestyle=(0, (3.4, 3.4)), label='Степенной ряд', zorder=4,
-    )
+    ax.plot(x, fd, 'o-', color='#1f77b4', linewidth=2.4, markersize=4.8, label='МКР', zorder=3)
+    ax.plot(x, fe, 's:', color='#ff7f0e', linewidth=2.2, markersize=4.6, label='МКЭ', zorder=4)
     ax.set_title('Решение краевой задачи в узлах', fontsize=14, fontweight='semibold')
     ax.set_xlabel('x', fontsize=12)
     ax.set_ylabel('y(x)', fontsize=12)
@@ -207,36 +219,38 @@ def ode_comparison_figure(x, fd, fe, reference):
     ax.spines[['top', 'right']].set_visible(False)
     ax.set_axisbelow(True)
     ax.grid(color='#d7dfe4', linewidth=0.74)
-    ax.legend(loc='upper left', frameon=False, handlelength=3.4, fontsize=11.2)
+    ax.legend(loc='upper left', handlelength=3.4, fontsize=11.2)
     return figure
 
 
 def heat_profile_figure(heat_x, layers, tau, reference):
     """Сравнить численные и аналитические профили на одном графике."""
     import matplotlib.pyplot as plt
+    import numpy as np
     from matplotlib.lines import Line2D
 
     figure, ax = plt.subplots(figsize=(7.1, 4.35), layout='constrained')
     styles = (
-        (0, '#9caebd', '#374c60', 'o'),
-        (1, '#78bed9', '#075981', 's'),
-        (2, '#c2a8e0', '#634096', '^'),
-        (5, '#89c7aa', '#156847', 'D'),
-        (10, '#eca18a', '#9d3525', 'v'),
+        (0, '#7bb1d8', '#1f77b4', 'o'),
+        (1, '#ffb36e', '#c85700', 's'),
+        (2, '#8bc68a', '#1d721e', '^'),
+        (5, '#ec8684', '#b32227', 'D'),
+        (10, '#c3a9dc', '#6f4298', 'v'),
     )
     dash = (0, (5, 4))
     time_handles = []
     plotted = set()
     marker_step = max(1, (len(heat_x) - 1) // 5)
+    dense_x = np.linspace(heat_x[0], heat_x[-1], 401)
     for profile, (seconds, light, dark, marker) in enumerate(styles):
         j = min(round(seconds / tau), len(layers) - 1)
         if j in plotted:
             continue
         plotted.add(j)
         t = j * tau
-        analytical = [reference(x, t) for x in heat_x]
+        analytical = [reference(x, t) for x in dense_x]
         ax.plot(heat_x, layers[j], color=light, linewidth=3.1, zorder=3)
-        ax.plot(heat_x, analytical, color=dark, linewidth=1.5, linestyle=dash, zorder=4)
+        ax.plot(dense_x, analytical, color=dark, linewidth=1.5, linestyle=dash, zorder=4)
         ax.plot(
             heat_x, layers[j], color=dark, linestyle='none',
             marker=marker, markersize=4.2, markerfacecolor='white',
@@ -277,6 +291,7 @@ def heat_surface(heat_x, layers, tau, reference):
     import matplotlib.pyplot as plt
     import numpy as np
     from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
     from matplotlib.ticker import FixedLocator, MaxNLocator
 
     # Для рисунка берём часть рассчитанных слоёв вместе с концами интервала.
@@ -290,19 +305,13 @@ def heat_surface(heat_x, layers, tau, reference):
         'cstride': max(1, (len(heat_x) - 1) // 5),
     }
 
-    solid_color, dashed_color = '#64a9c5', '#172d44'
+    dashed_color = '#172d44'
     dashes = (0, (4.4, 3.2))
     figure = plt.figure(figsize=(7.1, 4.55), layout='constrained')
     ax = figure.add_subplot(projection='3d', computed_zorder=False)
-    ax.plot_surface(
-        x_mesh, t_mesh, numerical, color='#add7e5', shade=False, alpha=0.42,
+    surface = ax.plot_surface(
+        x_mesh, t_mesh, numerical, cmap='viridis', shade=False, alpha=0.66,
         rcount=len(rows), ccount=len(heat_x), linewidth=0, zorder=2,
-    )
-    # Обе сетки рисуются в своих рассчитанных координатах на общих осях.
-    # Широкая светлая линия видна в промежутках и по краям тёмного пунктира.
-    ax.plot_wireframe(
-        x_mesh, t_mesh, numerical, **mesh_steps,
-        color=solid_color, linewidth=2.3, zorder=3,
     )
     ax.plot_wireframe(
         x_mesh, t_mesh, analytical, **mesh_steps,
@@ -323,9 +332,10 @@ def heat_surface(heat_x, layers, tau, reference):
     ax.tick_params(labelsize=9.5, pad=2)
     ax.view_init(elev=27, azim=45)
     ax.set_box_aspect((1.05, 1.24, 0.78))
+    figure.colorbar(surface, ax=ax, shrink=0.68, pad=0.09, label='u(x, t)')
     figure.legend(
         handles=(
-            Line2D([], [], color=solid_color, linewidth=2.8, label='Численное решение'),
+            Patch(facecolor=plt.colormaps['viridis'](0.55), alpha=0.66, label='Численное решение'),
             Line2D([], [], color=dashed_color, linewidth=1.45, linestyle=dashes,
                    label='Аналитическое решение'),
         ),
@@ -381,13 +391,13 @@ def report_ode():
     fd_errors = [abs(yi - ref) for yi, ref in zip(fd, series)]
     fe_errors = [abs(yi - ref) for yi, ref in zip(fe, series)]
 
-    print('\nМКР использует центральные разности внутри и односторонние на краях.')
+    print('\nМКР использует разности второго порядка внутри и на краях.')
     print('МКЭ использует линейные элементы и двухточечную квадратуру Гаусса.')
     print('Обе системы решаются прогонкой. Эталон — степенной ряд до степени 46.')
     headers = ('i', 'x', 'a', 'b', 'c', 'd')
     for title, system, indices in (
-        ('Таблица 1. Коэффициенты системы МКР', fd_system, range(len(x))),
-        ('Таблица 2. Крайние и средняя строки системы МКЭ', fe_system, (0, 5, 10)),
+        ('Таблица 1. Коэффициенты системы МКР после исключения', fd_system, range(len(x))),
+        ('Таблица 2. Коэффициенты глобальной системы МКЭ', fe_system, range(len(x))),
     ):
         table(title, headers, [
             (i, number(x[i], 2), *(number(diag[i], 6) for diag in system))
@@ -403,7 +413,19 @@ def report_ode():
         index = max(range(len(x)), key=errors.__getitem__)
         print(f'{name}   Макс. ошибка {number(errors[index])} при x = {number(x[index], 2)}'
               f'   Невязка {res:.2e}')
-    return x, fd, fe, series
+    return x, fd, fe, reference
+
+
+def heat_diagnostics(layers, fine, h, tau, reference):
+    """Сравнить сетки в совпадающих узлах и вычислить ошибки относительно ряда."""
+    common_error = max(abs(value - fine[2*j][2*i])
+                       for j, layer in enumerate(layers) for i, value in enumerate(layer))
+    common_final_error = max(abs(value - fine[-1][2*i])
+                             for i, value in enumerate(layers[-1]))
+    reference_error = max(abs(value - reference(i*h, j*tau))
+                          for j, layer in enumerate(layers) for i, value in enumerate(layer))
+    fine_error = max(abs(value - reference(i*h/2, 10)) for i, value in enumerate(fine[-1]))
+    return common_error, common_final_error, reference_error, fine_error
 
 
 def report_heat():
@@ -435,11 +457,9 @@ def report_heat():
 
     # Сравниваем основную и сгущённую сетки на одном и том же последнем слое t = 10.
     fine, _ = heat(2*n, 2*m)
-    convergence = []
-    for intervals, steps, last_layer in ((n, m, layers[-1]), (2*n, 2*m, fine[-1])):
-        dx = 0.5 / intervals
-        error = max(abs(value - reference(i*dx, 10)) for i, value in enumerate(last_layer))
-        convergence.append((intervals, steps, dx, 10/steps, error))
+    common, common_final, reference_error, fine_error = heat_diagnostics(layers, fine, h, tau, reference)
+    coarse_error = max(abs(value - reference(i*h, 10)) for i, value in enumerate(layers[-1]))
+    convergence = [(n, m, h, tau, coarse_error), (2*n, 2*m, h/2, tau/2, fine_error)]
     table('Таблица 6. Сгущение сетки (t = 10 с)',
           ('N', 'M', 'h, м', 'Шаг времени, с', 'Макс. ошибка'), [
               (nx, nt, number(dx, 5), number(dt, 4), number(error))
@@ -450,6 +470,9 @@ def report_heat():
     print(f'В точке x = 0,5 м при t = 10 с  |  схема {number(layers[-1][-1])}'
           f'  |  ряд {number(reference(0.5, 10))}')
     print(f'Максимальная невязка по временным слоям {rho:.2e}')
+    print(f'Максимальное межсеточное расхождение {number(common)}')
+    print(f'Межсеточное расхождение при t = 10 с {number(common_final)}')
+    print(f'Максимальное отклонение от аналитического ряда {number(reference_error)}')
     return x, layers, tau, reference
 
 
